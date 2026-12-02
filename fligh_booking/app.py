@@ -6,18 +6,18 @@ from langchain.agents import create_agent
 from langchain.chat_models import init_chat_model
 from langchain.tools import tool
 from langchain_tavily import TavilySearch
+from langgraph.checkpoint.memory import InMemorySaver
 
-# Load environment variables from .env file
 load_dotenv()
 
-# Step 1: Initialize the Model
+checkpointer = InMemorySaver()
+
 google_api_key = os.getenv("GOOGLE_API_KEY")
 model = init_chat_model(
     "google_genai:gemini-3.5-flash-lite",
     api_key=google_api_key
 )
 
-# Step 2: Create Destination Research Tool (Tavily)
 tavily_api_key = os.getenv("TAVILY_API_KEY")
 destination_research_tool = TavilySearch(
     max_results=5,
@@ -25,7 +25,6 @@ destination_research_tool = TavilySearch(
     tavily_api_key=tavily_api_key
 )
 
-# Step 3: Create Custom Flight Search Tool (SerpApi Google Flights)
 @tool
 def search_flights(origin: str, destination: str, date: str) -> list:
     """Search for one-way flights between an origin and destination on a specific date (YYYY-MM-DD) using SerpApi Google Flights."""
@@ -62,7 +61,6 @@ def search_flights(origin: str, destination: str, date: str) -> list:
         })
     return results
 
-# Step 4: Define System Prompt
 system_prompt = """You are TravelBuddy, an AI travel planning assistant that helps users research destinations and find available flight options.
 You have access to these tools:
 - destination_research_tool: Search for destination guides, top attractions, weather, travel tips, and local insights
@@ -70,16 +68,26 @@ You have access to these tools:
 
 Help the user plan their trip by researching their destination and finding matching flight options. Present the results in a clean, readable format with clear sections and proper spacing. Include all flight details such as airline, flight number, timings, duration, and price in INR. Don't use markdown format."""
 
-# Step 5: Create and Run the Agent
 agent = create_agent(
     model=model,
     tools=[destination_research_tool, search_flights],
-    system_prompt=system_prompt
+    system_prompt=system_prompt,
+    checkpointer=checkpointer,
+    debug=True
 )
 
-user_query = "I want to visit Goa from Bengaluru (BLR to GOI) on 2026-12-20. Tell me the top places to visit and show me available flights."
-response = agent.invoke({
-    "messages": [{"role": "user", "content": user_query}]
-})
+config = {"configurable": {"thread_id": "goa_trip_1"}}
 
+user_query = "I want to visit Goa from Hyderabad on 2026-12-15. Show me top attractions and flight options."
+response = agent.invoke(
+    {"messages": [{"role": "user", "content": user_query}]},
+    config=config
+)
 print(response["messages"][-1].content)
+
+follow_up_query = "Tell me more about the first flight you found"
+follow_up_response = agent.invoke(
+    {"messages": [{"role": "user", "content": follow_up_query}]},
+    config=config
+)
+print(follow_up_response["messages"][-1].content)
