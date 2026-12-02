@@ -5,18 +5,18 @@ from langchain.agents import create_agent
 from langchain.chat_models import init_chat_model
 from langchain.tools import tool
 from langchain_tavily import TavilySearch
+from langgraph.checkpoint.memory import InMemorySaver
 
-# Load environment variables from .env file
 load_dotenv()
 
-# Step 1: Initialize the Model
+checkpointer = InMemorySaver()
+
 google_api_key = os.getenv("GOOGLE_API_KEY")
 model = init_chat_model(
     "google_genai:gemini-2.5-flash",
     api_key=google_api_key
 )
 
-# Step 2: Create Course Research Tool (Tavily)
 tavily_api_key = os.getenv("TAVILY_API_KEY")
 course_research_tool = TavilySearch(
     max_results=5,
@@ -24,7 +24,6 @@ course_research_tool = TavilySearch(
     tavily_api_key=tavily_api_key
 )
 
-# Step 3: Create Custom YouTube Search Tool
 @tool
 def search_courses(skill: str) -> list:
     """Search for free video courses and tutorials on YouTube."""
@@ -55,7 +54,6 @@ def search_courses(skill: str) -> list:
         })
     return results
 
-# Step 4: Define System Prompt
 system_prompt = """You are a CourseFinder assistant that helps students discover the best learning resources and free video courses for any skill.
 You have access to these tools:
 - course_research_tool: Research learning roadmaps, free resources, certification paths, and structured guides
@@ -66,16 +64,26 @@ Help students by:
 3. Present results in clear sections: Learning Roadmap and Video Courses
 Do NOT use markdown format. Use plain text with clear headings."""
 
-# Step 5: Create and Run the Agent
 agent = create_agent(
     model=model,
     tools=[course_research_tool, search_courses],
-    system_prompt=system_prompt
+    system_prompt=system_prompt,
+    checkpointer=checkpointer,
+    debug=True
 )
 
-user_query = "I want to learn Python for Data Science. Give me a learning roadmap and suggest free YouTube courses."
-response = agent.invoke({
-    "messages": [{"role": "user", "content": user_query}]
-})
+config = {"configurable": {"thread_id": "ml_course_1"}}
 
+user_query = "I want to learn Machine Learning from scratch. Show me the best roadmap and find me beginner-friendly courses"
+response = agent.invoke(
+    {"messages": [{"role": "user", "content": user_query}]},
+    config=config
+)
 print(response["messages"][-1].content)
+
+follow_up_query = "Suggest the best beginner course from the videos you showed"
+follow_up_response = agent.invoke(
+    {"messages": [{"role": "user", "content": follow_up_query}]},
+    config=config
+)
+print(follow_up_response["messages"][-1].content)
